@@ -276,25 +276,21 @@ class RubikaBotEngine:
         elif text:
             await self._handle_plain_text(chat_id, text, rubika_user)
         else:
-            # If no text and no photo detected, but message exists, log it
-            # TODO: Temporarily disabled medical_document step check
+            # If no text and no photo detected, check if user is in medical_document step
             logger.debug(f"Message with no text/photo/button for chat {chat_id}, raw_payload keys: {list(raw_payload.keys()) if raw_payload else 'None'}")
-            
-            # OLD CODE - TEMPORARILY DISABLED:
-            # # Try to handle as photo anyway if we're in medical_document step
-            # @_sync_db
-            # def check_medical_step():
-            #     from rubika_bot.models import LeaveRequestState
-            #     try:
-            #         state = LeaveRequestState.objects.get(rubika_user=rubika_user)
-            #         return state.step == 'medical_document'
-            #     except:
-            #         return False
-            # 
-            # is_medical_step = await check_medical_step()
-            # if is_medical_step:
-            #     logger.info(f"No photo detected but in medical_document step, trying to handle anyway for chat {chat_id}")
-            #     await self._handle_photo_message(chat_id, rubika_user, message, raw_payload)
+
+            @_sync_db
+            def check_medical_step():
+                from rubika_bot.models import LeaveRequestState
+                try:
+                    state = LeaveRequestState.objects.get(rubika_user=rubika_user)
+                    return state.step == 'medical_document'
+                except LeaveRequestState.DoesNotExist:
+                    return False
+
+            if await check_medical_step():
+                logger.info(f"No photo detected by payload heuristics, but user is in medical_document step for chat {chat_id}")
+                await self._handle_photo_message(chat_id, rubika_user, message, raw_payload)
 
     async def handle_inline(self, inline_update: InlineMessage) -> None:
         chat_id = _safe_str(inline_update.chat_id)
@@ -1474,8 +1470,18 @@ class RubikaBotEngine:
             ])
 
             await self._send_text_message(chat_id, '\n'.join(message_lines), keyboard)
+        elif leave_type == 'sick_leave':
+            @_sync_db
+            def mark_voice_for_medical():
+                from rubika_bot.models import LeaveRequestState
+                state = LeaveRequestState.objects.get(rubika_user=user)
+                state.data['from_voice'] = True
+                state.save()
+
+            await mark_voice_for_medical()
+            await self._ask_for_medical_document(chat_id, user)
         else:
-            # مرخصی ساعتی/استعلاجی/غیبت → بدون جایگزین ثبت می‌شود
+            # مرخصی ساعتی/غیبت → بدون جایگزین ثبت می‌شود
             await self._save_voice_leave_request(chat_id, user)
 
     async def _save_voice_leave_request(self, chat_id: str, user: RubikaUser, replacement_id=None) -> None:
@@ -1499,6 +1505,13 @@ class RubikaBotEngine:
             data = state.data
 
             try:
+                if data.get('leave_type') == 'sick_leave':
+                    import os
+                    med_rel_path = data.get('medical_document_path')
+                    med_abs_path = os.path.join(settings.MEDIA_ROOT, med_rel_path) if med_rel_path else None
+                    if not med_rel_path or not med_abs_path or not os.path.exists(med_abs_path):
+                        return False, 'برای مرخصی استعلاجی، ارسال عکس برگ استعلاجی الزامی است.'
+
                 shift_date = datetime.fromisoformat(data['date']).date()
 
                 from leave_reports.registration_window import validate_submission_date
@@ -1958,9 +1971,7 @@ class RubikaBotEngine:
             # Need to enter hourly times
             await self._ask_for_hourly_times(chat_id, user)
         elif leave_type == 'sick_leave':
-            # TODO: Temporarily disabled medical document step - skip directly to description
-            # await self._ask_for_medical_document(chat_id, user)
-            await self._ask_for_description(chat_id, user)
+            await self._ask_for_medical_document(chat_id, user)
         else:
             # Ask for description
             await self._ask_for_description(chat_id, user)
@@ -2076,7 +2087,7 @@ class RubikaBotEngine:
         await self._send_text_message(chat_id, '\n'.join(message_lines), keyboard)
     
     async def _ask_for_medical_document(self, chat_id: str, user: RubikaUser) -> None:
-        """درخواست عکس نامه پزشک برای مرخصی استعلاجی"""
+        """درخواست عکس برگ استعلاجی برای مرخصی استعلاجی"""
         @_sync_db
         def update_state():
             from rubika_bot.models import LeaveRequestState
@@ -2086,13 +2097,13 @@ class RubikaBotEngine:
         await update_state()
         
         message_lines = [
-            '🏥 مدارک پزشکی',
+            '🏥 مدارک پزشکی (برگ استعلاجی)',
             '',
-            'لطفاً عکس نامه پزشک خود را ارسال کنید:',
+            'لطفاً عکس برگ استعلاجی (نامه پزشک) خود را ارسال کنید:',
             '',
             '📸 می‌توانید عکس را از طریق گالری یا دوربین ارسال کنید',
             '',
-            '⚠️ توجه: برای مرخصی استعلاجی، ارسال عکس نامه پزشک الزامی است',
+            '⚠️ توجه: برای مرخصی استعلاجی، ارسال عکس برگ استعلاجی الزامی است.',
             '',
             '💡 یا از دکمه زیر برای انصراف استفاده کنید:',
         ]
@@ -2144,10 +2155,14 @@ class RubikaBotEngine:
         elif step == 'description':
             await self._process_description_input(chat_id, user, text, leave_state)
         elif step == 'medical_document':
-            # TODO: Temporarily disabled - skip to description
-            # message = '⚠️ لطفاً عکس نامه پزشک را ارسال کنید، نه متن.'
-            # await self._send_text_message(chat_id, message)
-            await self._ask_for_description(chat_id, user)
+            message = (
+                '⚠️ برای مرخصی استعلاجی، ارسال عکس برگ استعلاجی الزامی است.\n\n'
+                '📸 لطفاً عکس برگ استعلاجی خود را ارسال کنید (نه متن).'
+            )
+            keyboard = Keypad(rows=[
+                KeypadRow(buttons=[self._button('cancel_leave', '❌ انصراف')])
+            ])
+            await self._send_text_message(chat_id, message, keyboard)
     
     async def _process_replacement_code_input(self, chat_id: str, user: RubikaUser, text: str, leave_state) -> None:
         """پردازش ورودی کد پرسنلی جایگزین"""
@@ -2518,59 +2533,62 @@ class RubikaBotEngine:
                 return None
         
         try:
-            # TODO: Temporarily disabled medical document photo processing
-            # Still allow photo to be downloaded and saved for logging/debugging
-            
+            leave_state = await get_leave_state()
+
+            if not leave_state or leave_state.step == 'idle':
+                message_text = '⚠️ لطفاً ابتدا فرایند درخواست مرخصی را شروع کنید.\n\n💡 از منوی اصلی، گزینه "🏖️ درخواست مرخصی" را انتخاب کنید.'
+                await self._send_text_message(chat_id, message_text)
+                return
+
+            if leave_state.step != 'medical_document':
+                logger.info(f"User not in medical_document step, current step: {leave_state.step}")
+                message_text = '⚠️ در حال حاضر در مرحله ارسال عکس برگ استعلاجی نیستید. لطفاً مراحل درخواست را به ترتیب طی کنید.'
+                await self._send_text_message(chat_id, message_text)
+                return
+
             # Send immediate acknowledgment
-            await self._send_text_message(chat_id, '📥 در حال دریافت عکس...')
-            
-            # Download and save the photo (but don't process as medical document)
+            await self._send_text_message(chat_id, '📥 در حال دریافت عکس برگ استعلاجی...')
+
+            # Download and save the photo
             file_path = await self._download_photo(chat_id, message, raw_payload)
-            
+
             if not file_path:
                 logger.warning(f"Photo download failed for chat {chat_id}")
-                # Don't show error to user, just log it
+                retry_msg = (
+                    '❌ دریافت عکس برگ استعلاجی با خطا مواجه شد.\n\n'
+                    '📸 لطفاً عکس را مجدداً ارسال کنید (ارسال عکس برگ استعلاجی برای مرخصی استعلاجی الزامی است).'
+                )
+                keyboard = Keypad(rows=[
+                    KeypadRow(buttons=[self._button('cancel_leave', '❌ انصراف')])
+                ])
+                await self._send_text_message(chat_id, retry_msg, keyboard)
                 return
-            
-            # Photo downloaded successfully - just log it, don't save to medical_document_path
-            logger.info(f"Photo successfully downloaded and saved: {file_path} for chat {chat_id}")
-            
-            # Inform user that photo was received (but not processed as medical document)
-            confirm_msg = '✅ عکس با موفقیت دریافت و ذخیره شد.'
-            await self._send_text_message(chat_id, confirm_msg)
-            
-            # OLD CODE - TEMPORARILY DISABLED:
-            # leave_state = await get_leave_state()
-            # 
-            # # Only process if in medical_document step
-            # if not leave_state:
-            #     message_text = '⚠️ لطفاً ابتدا فرایند درخواست مرخصی را شروع کنید.\n\n💡 از منوی اصلی، گزینه "🏖️ درخواست مرخصی" را انتخاب کنید.'
-            #     await self._send_text_message(chat_id, message_text)
-            #     return
-            # 
-            # if leave_state.step != 'medical_document':
-            #     logger.info(f"User not in medical_document step, current step: {leave_state.step}")
-            #     message_text = f'⚠️ در حال حاضر در مرحله "{leave_state.step}" هستید. لطفاً مراحل را به ترتیب طی کنید.'
-            #     await self._send_text_message(chat_id, message_text)
-            #     return
-            # 
-            # # Save file path to state
-            # @_sync_db
-            # def save_file_path():
-            #     from rubika_bot.models import LeaveRequestState
-            #     state = LeaveRequestState.objects.get(rubika_user=user)
-            #     state.data['medical_document_path'] = file_path
-            #     state.update_step('description')
-            #     return state.data
-            # 
-            # data = await save_file_path()
-            # 
-            # # Confirm receipt
-            # confirm_msg = '✅ عکس نامه پزشک با موفقیت دریافت شد.\n\n📝 حالا لطفاً توضیحات خود را وارد کنید:'
-            # keyboard = Keypad(rows=[
-            #     KeypadRow(buttons=[self._button('cancel_leave', '❌ انصراف')])
-            # ])
-            # await self._send_text_message(chat_id, confirm_msg, keyboard)
+
+            # Save file path to state
+            @_sync_db
+            def save_file_path():
+                from rubika_bot.models import LeaveRequestState
+                state = LeaveRequestState.objects.get(rubika_user=user)
+                from_voice = bool(state.data.pop('from_voice', False))
+                next_step = 'confirm' if from_voice else 'description'
+                state.update_step(next_step, {'medical_document_path': file_path})
+                return from_voice, state.data
+
+            from_voice, data = await save_file_path()
+
+            if from_voice:
+                await self._send_text_message(chat_id, '✅ عکس برگ استعلاجی با موفقیت دریافت شد.')
+                await self._show_leave_summary(chat_id, user, data)
+            else:
+                confirm_msg = (
+                    '✅ عکس برگ استعلاجی با موفقیت دریافت شد.\n\n'
+                    '📝 حالا لطفاً توضیحات خود را وارد کنید:\n\n'
+                    '(اختیاری - می‌توانید "رد" یا "skip" بنویسید)'
+                )
+                keyboard = Keypad(rows=[
+                    KeypadRow(buttons=[self._button('cancel_leave', '❌ انصراف')])
+                ])
+                await self._send_text_message(chat_id, confirm_msg, keyboard)
             
         except Exception as e:
             logger.exception(f"Error handling photo message: {e}")
@@ -2757,40 +2775,12 @@ class RubikaBotEngine:
                     logger.warning(f"Error with get_file → URL: {e}")
                     print(f"[RUBIKA_BOT] ERROR with get_file → URL: {e}", flush=True)
             
-            # ========== STEP 4: Save file ==========
-            if downloaded_content:
-                logger.info(f"Saving file to: {file_path}")
-                print(f"[RUBIKA_BOT] Saving file to: {file_path}", flush=True)
-                try:
-                    with open(file_path, 'wb') as f:
-                        if isinstance(downloaded_content, bytes):
-                            f.write(downloaded_content)
-                        elif hasattr(downloaded_content, 'read'):
-                            f.write(downloaded_content.read())
-                        else:
-                            # Try to get content attribute
-                            content = getattr(downloaded_content, 'content', None)
-                            if content:
-                                if isinstance(content, bytes):
-                                    f.write(content)
-                                elif hasattr(content, 'read'):
-                                    f.write(content.read())
-                                else:
-                                    logger.warning("Could not extract content from downloaded file")
-                                    return None
-                            else:
-                                logger.warning("No content found in downloaded file")
-                                return None
-                    
-                    # Return relative path for Django FileField
-                    relative_path = str(Path('leave_medical_docs') / file_name)
-                    logger.info(f"File saved successfully: {relative_path}")
-                    print(f"[RUBIKA_BOT] File saved successfully: {relative_path}", flush=True)
-                    return relative_path
-                except Exception as e:
-                    logger.exception(f"Error saving file: {e}")
-                    print(f"[RUBIKA_BOT] ERROR saving file: {e}", flush=True)
-                    return None
+            # ========== STEP 4: Verify & return relative path ==========
+            if downloaded_content and os.path.exists(file_path) and os.path.getsize(file_path) > 0:
+                relative_path = str(Path('leave_medical_docs') / file_name)
+                logger.info(f"File saved successfully: {relative_path}")
+                print(f"[RUBIKA_BOT] File saved successfully: {relative_path}", flush=True)
+                return relative_path
             
             # Log final failure
             logger.error(f"Failed to download file. file_id: {file_id}, file_hash: {file_hash}, error: {download_error}")
@@ -3480,6 +3470,14 @@ class RubikaBotEngine:
                     state.reset()
                     return False, 'این درخواست منقضی شده یا قبلاً ثبت شده است. لطفاً از ابتدا درخواست جدیدی ثبت کنید.'
 
+                # بررسی اجباری بودن عکس برگ استعلاجی برای مرخصی استعلاجی
+                if data.get('leave_type') == 'sick_leave':
+                    import os
+                    med_rel_path = data.get('medical_document_path')
+                    med_abs_path = os.path.join(settings.MEDIA_ROOT, med_rel_path) if med_rel_path else None
+                    if not med_rel_path or not med_abs_path or not os.path.exists(med_abs_path):
+                        return False, 'برای مرخصی استعلاجی، ارسال عکس برگ استعلاجی الزامی است.'
+
                 # بررسی تاریخ قبل از ایجاد درخواست (بررسی مجدد برای اطمینان)
                 try:
                     shift_date = datetime.fromisoformat(data['date']).date()
@@ -3529,7 +3527,10 @@ class RubikaBotEngine:
                         with open(file_path, 'rb') as f:
                             file_name = os.path.basename(data['medical_document_path'])
                             leave_request.medical_document.save(file_name, File(f), save=False)
-                
+
+                if leave_request.leave_type == 'sick_leave' and not leave_request.medical_document:
+                    return False, 'برای مرخصی استعلاجی، ارسال عکس برگ استعلاجی الزامی است.'
+
                 # Set status
                 if leave_request.leave_type in ['absence', 'sick_leave', 'hourly']:
                     leave_request.status = 'pending_approval'
