@@ -1,0 +1,165 @@
+{% extends 'base.html' %}
+{% block title %}گزارش مقررات حفاظتی - منابع انسانی{% endblock %}
+
+{% block content %}
+<div class="max-w-7xl mx-auto px-4 py-6 space-y-6">
+  <!-- Header -->
+  <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+    <div class="space-y-1">
+      <h1 class="text-2xl font-bold text-gray-900 dark:text-white">گزارش مستندسازی مطالعه و آزمون مقررات حفاظتی</h1>
+      <p class="text-sm text-gray-600 dark:text-gray-300">
+        ویژه واحد منابع انسانی، آموزش و حفاظت جهت پیگیری و درج در پرونده خدمتی کارکنان
+      </p>
+    </div>
+    <div class="flex flex-wrap gap-2">
+      <a href="{% url 'security_regulations:list' %}"
+         class="inline-flex items-center gap-2 bg-gray-100 hover:bg-gray-200 dark:bg-gray-700 text-gray-800 dark:text-gray-100 px-4 py-2 rounded-xl text-sm font-semibold transition">
+        <i class="fa fa-arrow-right"></i>
+        صفحه جزوه‌ها
+      </a>
+      {% if selected_doc %}
+      <a href="{% url 'security_regulations:hr_report_export' %}?doc={{ selected_doc.slug }}&q={{ search|urlencode }}&section={{ section_id }}&status={{ status_filter }}"
+         class="inline-flex items-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded-xl text-sm font-semibold shadow transition">
+        <i class="fa fa-file-excel-o"></i>
+        خروجی اکسل
+      </a>
+      {% endif %}
+    </div>
+  </div>
+
+  <!-- Document Tabs -->
+  <div class="flex flex-wrap gap-2">
+    {% for doc in documents %}
+    <a href="?doc={{ doc.slug }}"
+       class="px-4 py-2 rounded-xl text-sm font-semibold border transition
+       {% if selected_doc and doc.id == selected_doc.id %}bg-blue-700 text-white border-blue-700{% else %}bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-200 border-gray-300 dark:border-gray-600 hover:bg-gray-50{% endif %}">
+      {{ doc.short_title|default:doc.title }}
+    </a>
+    {% endfor %}
+  </div>
+
+  {% if selected_doc %}
+  <!-- KPI Cards -->
+  <div class="grid grid-cols-2 lg:grid-cols-5 gap-4">
+    <div class="bg-white dark:bg-gray-800 rounded-2xl border border-gray-200 dark:border-gray-700 p-4">
+      <div class="text-xs text-gray-500 dark:text-gray-400">کل پرسنل فعال</div>
+      <div class="text-2xl font-extrabold text-gray-900 dark:text-white mt-1">{{ kpis.total_users }}</div>
+    </div>
+    <div class="bg-white dark:bg-gray-800 rounded-2xl border border-blue-200 dark:border-blue-800 p-4">
+      <div class="text-xs text-blue-700 dark:text-blue-300">رویت و تأیید شده</div>
+      <div class="text-2xl font-extrabold text-blue-800 dark:text-blue-200 mt-1">{{ kpis.ack_count }}</div>
+      <div class="text-[11px] text-gray-500 mt-0.5">{{ kpis.ack_percent }}% کل پرسنل</div>
+    </div>
+    <div class="bg-white dark:bg-gray-800 rounded-2xl border border-rose-200 dark:border-rose-800 p-4">
+      <div class="text-xs text-rose-700 dark:text-rose-300">هنوز رویت نکرده</div>
+      <div class="text-2xl font-extrabold text-rose-700 dark:text-rose-300 mt-1">{{ kpis.not_ack_count }}</div>
+    </div>
+    <div class="bg-white dark:bg-gray-800 rounded-2xl border border-emerald-200 dark:border-emerald-800 p-4">
+      <div class="text-xs text-emerald-700 dark:text-emerald-300">قبول‌شده در آزمون</div>
+      <div class="text-2xl font-extrabold text-emerald-700 dark:text-emerald-300 mt-1">{{ kpis.passed_count }}</div>
+      <div class="text-[11px] text-gray-500 mt-0.5">{{ kpis.passed_percent }}% کل پرسنل</div>
+    </div>
+    <div class="bg-white dark:bg-gray-800 rounded-2xl border border-indigo-200 dark:border-indigo-800 p-4">
+      <div class="text-xs text-indigo-700 dark:text-indigo-300">میانگین نمره آزمون</div>
+      <div class="text-2xl font-extrabold text-indigo-700 dark:text-indigo-300 mt-1">{{ kpis.avg_score }}%</div>
+      <div class="text-[11px] text-gray-500 mt-0.5">{{ kpis.attempted_count }} شرکت‌کننده</div>
+    </div>
+  </div>
+
+  <!-- Filters -->
+  <form method="get" class="bg-white dark:bg-gray-800 rounded-2xl border border-gray-200 dark:border-gray-700 p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+    <input type="hidden" name="doc" value="{{ selected_doc.slug }}">
+    <input type="text" name="q" value="{{ search }}" placeholder="جستجو نام، کد پرسنلی یا کد ملی..."
+           class="lg:col-span-2 px-3 py-2 rounded-xl border border-gray-300 dark:border-gray-600 bg-gray-50 dark:bg-gray-900 text-sm">
+    <select name="section" class="px-3 py-2 rounded-xl border border-gray-300 dark:border-gray-600 bg-gray-50 dark:bg-gray-900 text-sm">
+      <option value="">همه بخش‌ها</option>
+      {% for sec in sections %}
+      <option value="{{ sec.id }}" {% if section_id == sec.id|stringformat:'s' %}selected{% endif %}>{{ sec.name }}</option>
+      {% endfor %}
+    </select>
+    <select name="status" class="px-3 py-2 rounded-xl border border-gray-300 dark:border-gray-600 bg-gray-50 dark:bg-gray-900 text-sm">
+      <option value="all" {% if status_filter == 'all' %}selected{% endif %}>همه وضعیت‌ها</option>
+      <option value="not_ack" {% if status_filter == 'not_ack' %}selected{% endif %}>رویت نشده</option>
+      <option value="ack_no_exam" {% if status_filter == 'ack_no_exam' %}selected{% endif %}>مطالعه شده - بدون آزمون</option>
+      <option value="passed" {% if status_filter == 'passed' %}selected{% endif %}>قبول شده</option>
+      <option value="failed" {% if status_filter == 'failed' %}selected{% endif %}>نیاز به تلاش مجدد</option>
+    </select>
+    <button type="submit"
+            class="bg-blue-700 hover:bg-blue-800 text-white font-semibold px-4 py-2 rounded-xl text-sm transition">
+      اعمال فیلتر
+    </button>
+  </form>
+
+  <!-- Table -->
+  <div class="bg-white dark:bg-gray-800 rounded-2xl border border-gray-200 dark:border-gray-700 shadow-sm overflow-x-auto">
+    <table class="w-full text-sm">
+      <thead class="bg-gray-50 dark:bg-gray-700/60 text-gray-700 dark:text-gray-200 border-b border-gray-200 dark:border-gray-700">
+        <tr>
+          <th class="py-3 px-4 text-right">نام و نام خانوادگی</th>
+          <th class="py-3 px-3 text-center">کد پرسنلی</th>
+          <th class="py-3 px-3 text-center">بخش</th>
+          <th class="py-3 px-3 text-center">وضعیت</th>
+          <th class="py-3 px-3 text-center">تاریخ رویت</th>
+          <th class="py-3 px-3 text-center">بالاترین نمره</th>
+          <th class="py-3 px-3 text-center">عملیات</th>
+        </tr>
+      </thead>
+      <tbody class="divide-y divide-gray-100 dark:divide-gray-700">
+        {% for row in page_obj %}
+        <tr class="hover:bg-gray-50 dark:hover:bg-gray-700/30">
+          <td class="py-3 px-4 font-semibold text-gray-900 dark:text-white">{{ row.full_name }}</td>
+          <td class="py-3 px-3 text-center text-gray-600 dark:text-gray-300">{{ row.personnel_code }}</td>
+          <td class="py-3 px-3 text-center text-gray-600 dark:text-gray-300">{{ row.section_name }}</td>
+          <td class="py-3 px-3 text-center">
+            {% if row.status_code == 'passed' %}
+            <span class="inline-flex px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300">قبول شده</span>
+            {% elif row.status_code == 'failed' %}
+            <span class="inline-flex px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300">نیاز به تلاش مجدد</span>
+            {% elif row.status_code == 'ack_no_exam' %}
+            <span class="inline-flex px-2.5 py-0.5 rounded-full text-xs font-semibold bg-blue-100 text-blue-800 dark:bg-blue-900/40 dark:text-blue-300">در انتظار آزمون</span>
+            {% else %}
+            <span class="inline-flex px-2.5 py-0.5 rounded-full text-xs font-semibold bg-rose-100 text-rose-800 dark:bg-rose-900/40 dark:text-rose-300">رویت نشده</span>
+            {% endif %}
+          </td>
+          <td class="py-3 px-3 text-center text-xs text-gray-600 dark:text-gray-300">{{ row.ack_jalali }}</td>
+          <td class="py-3 px-3 text-center font-bold">
+            {% if row.best_score is not None %}{{ row.best_score }}%{% else %}—{% endif %}
+          </td>
+          <td class="py-3 px-3 text-center">
+            <a href="{% url 'security_regulations:certificate' slug=selected_doc.slug user_id=row.user.id %}"
+               class="inline-flex items-center gap-1 text-xs font-semibold text-blue-700 hover:text-blue-900 dark:text-blue-300">
+              <i class="fa fa-print"></i>
+              گواهی
+            </a>
+          </td>
+        </tr>
+        {% empty %}
+        <tr>
+          <td colspan="7" class="py-10 text-center text-gray-500 dark:text-gray-400">
+            هیچ رکوردی با فیلترهای انتخابی یافت نشد.
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <!-- Pagination -->
+  {% if page_obj.has_other_pages %}
+  <div class="flex items-center justify-center gap-2 text-sm">
+    {% if page_obj.has_previous %}
+    <a href="?doc={{ selected_doc.slug }}&q={{ search|urlencode }}&section={{ section_id }}&status={{ status_filter }}&page={{ page_obj.previous_page_number }}"
+       class="px-3 py-1.5 rounded-lg bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 hover:bg-gray-50">قبلی</a>
+    {% endif %}
+    <span class="px-3 py-1.5 text-gray-600 dark:text-gray-300">
+      صفحه {{ page_obj.number }} از {{ page_obj.paginator.num_pages }}
+    </span>
+    {% if page_obj.has_next %}
+    <a href="?doc={{ selected_doc.slug }}&q={{ search|urlencode }}&section={{ section_id }}&status={{ status_filter }}&page={{ page_obj.next_page_number }}"
+       class="px-3 py-1.5 rounded-lg bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 hover:bg-gray-50">بعدی</a>
+    {% endif %}
+  </div>
+  {% endif %}
+  {% endif %}
+</div>
+{% endblock %}

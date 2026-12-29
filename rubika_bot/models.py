@@ -461,3 +461,30 @@ class DependentInfoState(models.Model):
         obj, _ = cls.objects.get_or_create(rubika_user=rubika_user)
         return obj
 
+
+
+class SecurityRegulationBotState(models.Model):
+    """وضعیت مطالعه و آزمون مقررات حفاظتی کاربران در ربات روبیکا."""
+
+    rubika_user = models.OneToOneField(
+        RubikaUser, on_delete=models.CASCADE, related_name='security_reg_state'
+    )
+    document_slug = models.CharField(max_length=100, blank=True)
+    question_index = models.PositiveSmallIntegerField(default=0)
+    answers = models.JSONField(default=dict, blank=True)
+    is_active = models.BooleanField(default=False)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = 'وضعیت آزمون مقررات حفاظتی در ربات'
+        verbose_name_plural = 'وضعیت‌های آزمون مقررات حفاظتی در ربات'
+
+    def __str__(self):
+        return f"{self.rubika_user.chat_id} - {self.document_slug or 'idle'} (q={self.question_index})"
+
+    def reset(self):
+        self.document_slug = ''
+        self.question_index = 0
+        self.answers = {}
+        self.is_active = False
+        self.save(update_fields=('document_slug', 'question_index', 'answers', 'is_active', 'updated_at'))

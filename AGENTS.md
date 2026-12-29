@@ -36,42 +36,34 @@
 ---
 
 ## ۳. سرور پروداکشن و دستورات اتصال
-- **آی‌پی سرور:** `45.82.136.228`
-- **کاربر:** `root` (و سرویس‌ها با `hsc_admin`)
-- **کلید SSH محلی:** `C:\Users\mkt29\.ssh\id_ed25519`
+- **آی‌پی سرور:** `185.93.88.9` (هاست‌نیم: `webdade-76630-3208`)
+- **کاربر:** `root` (مالک فایل‌ها و سرویس‌های پروژه: `hsc_admin`)
+- **کلید SSH محلی:** `C:\Users\mkt29\.ssh\id_ed25519` (در `authorized_keys` سرور فعال است؛ رمز عبور را در این فایل ذخیره نکنید)
 - **دستور اتصال SSH:**
   ```powershell
-  ssh -i "C:\Users\mkt29\.ssh\id_ed25519" -o IdentitiesOnly=yes root@45.82.136.228
+  ssh -i "C:\Users\mkt29\.ssh\id_ed25519" -o IdentitiesOnly=yes root@185.93.88.9
   ```
 - **مسیر پروژه روی سرور:** `/var/www/HSC`
-- **محیط مجازی پایتون سرور:** `/var/www/HSC/venv/bin/python` (توجه: پایتون سرور نسخه 3.14 است)
+- **محیط مجازی پایتون سرور:** `/var/www/HSC/venv/bin/python` (توجه: پایتون سرور نسخه `3.14.4` است)
 - **لاگ‌های پروداکشن:** `/var/www/HSC/logs/production.log`
 - **دستور مشاهده لاگ زنده:**
   ```powershell
-  ssh -i "C:\Users\mkt29\.ssh\id_ed25519" -o IdentitiesOnly=yes root@45.82.136.228 "tail -n 50 /var/www/HSC/logs/production.log"
+  ssh -i "C:\Users\mkt29\.ssh\id_ed25519" -o IdentitiesOnly=yes root@185.93.88.9 "tail -n 50 /var/www/HSC/logs/production.log"
   ```
 
 ---
 
 ## ۴. چرخه استقرار (Deploy)
-روی سرور یک اسکریپت خودکار استقرار در مسیر `/usr/local/bin/hsc-deploy.sh` قرار دارد.
-این اسکریپت کارهای زیر را انجام می‌دهد:
-1. `git fetch origin mkt` و `git reset --hard origin/mkt`
-2. بررسی تغییرات `requirements.txt` و نصب در صورت نیاز
-3. اجرای مایگریشن‌ها با `DJANGO_SETTINGS_MODULE=HSCprojects.settings.production`
-4. اجرای `collectstatic`
-5. اعمال پچ‌های سازگاری Python 3.14
-6. راه‌اندازی مجدد `gunicorn` و `celery-worker`
-7. اجرای Smoke Test با ارسال درخواست HTTP به `miepcoj.ir`
+> **توجه:** روی سرور فعلی (`185.93.88.9`) اسکریپت `/usr/local/bin/hsc-deploy.sh` موجود نیست؛ استقرار باید به صورت دستی و با کاربر `hsc_admin` (برای جلوگیری از خطای `dubious ownership` در گیت) انجام شود.
 
-### نحوه دیپلوی پس از کامیت:
+مراحل دیپلوی پس از کامیت:
 ```powershell
 # ۱. پوش تغییرات به گیت‌هاب (هم مکت و هم مستر)
 git push origin mkt
 git push origin mkt:master
 
-# ۲. اجرای اسکریپت دیپلوی روی سرور
-ssh -i "C:\Users\mkt29\.ssh\id_ed25519" -o IdentitiesOnly=yes root@45.82.136.228 "/usr/local/bin/hsc-deploy.sh"
+# ۲. آپدیت کد، مایگریشن، فایل‌های استاتیک و ریستارت سرویس‌ها روی سرور
+ssh -i "C:\Users\mkt29\.ssh\id_ed25519" -o IdentitiesOnly=yes root@185.93.88.9 "su -s /bin/bash hsc_admin -c 'cd /var/www/HSC && git fetch origin mkt && git reset --hard origin/mkt && DJANGO_SETTINGS_MODULE=HSCprojects.settings.production /var/www/HSC/venv/bin/python manage.py migrate --noinput && DJANGO_SETTINGS_MODULE=HSCprojects.settings.production /var/www/HSC/venv/bin/python manage.py collectstatic --noinput' && systemctl restart gunicorn celery-worker celery-beat && curl -sS -o /dev/null -w '%{http_code}\n' -L https://miepcoj.ir"
 ```
 
 > **نکته پروکسی گیت (Windows):** در صورتی که اتصال مستقیم به گیت‌هاب با خطای `curl 28 Failed to connect` مواجه شد، از پروکسی محلی سیستم استفاده کنید:
@@ -91,12 +83,12 @@ ssh -i "C:\Users\mkt29\.ssh\id_ed25519" -o IdentitiesOnly=yes root@45.82.136.228
 
 ### اجرای شل جنگو در محیط پروداکشن
 ```powershell
-ssh -i "C:\Users\mkt29\.ssh\id_ed25519" -o IdentitiesOnly=yes root@45.82.136.228 "/var/www/HSC/venv/bin/python /var/www/HSC/manage.py shell --settings=HSCprojects.settings.production"
+ssh -i "C:\Users\mkt29\.ssh\id_ed25519" -o IdentitiesOnly=yes root@185.93.88.9 "su -s /bin/bash hsc_admin -c 'cd /var/www/HSC && /var/www/HSC/venv/bin/python manage.py shell --settings=HSCprojects.settings.production'"
 ```
 
 ### بررسی وضعیت سرویس‌ها روی سرور
 ```powershell
-ssh -i "C:\Users\mkt29\.ssh\id_ed25519" -o IdentitiesOnly=yes root@45.82.136.228 "systemctl status gunicorn celery-worker nginx"
+ssh -i "C:\Users\mkt29\.ssh\id_ed25519" -o IdentitiesOnly=yes root@185.93.88.9 "systemctl status gunicorn celery-worker celery-beat nginx redis-server postgresql"
 ```
 
 ---
@@ -112,7 +104,7 @@ ssh -i "C:\Users\mkt29\.ssh\id_ed25519" -o IdentitiesOnly=yes root@45.82.136.228
    - عملگر `&&` در برخی نسخه‌های PowerShell پشتیبانی نمی‌شود؛ از `;` به عنوان جداکننده دستورات استفاده کنید.
 
 3. **پایتون ۳.۱۴ روی سرور پروداکشن:**
-   - سرور پروداکشن از Python 3.14 استفاده می‌کند که برخی کتابخانه‌ها نیازمند پچ‌های سازگاری هستند. این پچ‌ها به طور خودکار توسط `hsc-deploy.sh` اعمال می‌شوند، ولی هنگام تغییر کدهای ناهمگام (asyncio / aiohttp) به سازگاری نسخه‌ای دقت فرمایید.
+   - سرور پروداکشن از Python 3.14.4 استفاده می‌کند؛ هنگام تغییر کدهای ناهمگام (`asyncio` / `aiohttp`) یا ارتقای کتابخانه‌ها به سازگاری نسخه‌ای دقت فرمایید.
 
 4. **فایل‌های سنگین و جلوگیری از سوختن توکن:**
    - فایل‌های لاگ، فایل‌های سنگین مانند `new-session*.json` (خروجی سشن‌های قبلی چت) و دیتابیس‌های تست نیازی به خواندن ندارند. برای جستجو همیشه از فیلترهای مناسب مانند `--include "*.py"` استفاده کنید.

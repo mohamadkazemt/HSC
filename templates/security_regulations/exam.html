@@ -1,0 +1,94 @@
+{% extends 'base.html' %}
+{% block title %}آزمون: {{ document.title }}{% endblock %}
+
+{% block content %}
+<div class="max-w-4xl mx-auto px-4 py-6 space-y-6">
+  <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+    <a href="{% url 'security_regulations:detail' slug=document.slug %}"
+       class="inline-flex items-center gap-2 text-sm text-gray-600 dark:text-gray-300 hover:text-blue-700">
+      <i class="fa fa-arrow-right"></i>
+      بازگشت به متن جزوه
+    </a>
+    <span class="text-xs bg-indigo-50 text-indigo-800 dark:bg-indigo-900/40 dark:text-indigo-200 px-3 py-1 rounded-full font-semibold">
+      {{ questions|length }} سؤال | حدنصاب قبولی: {{ document.pass_score }}%
+    </span>
+  </div>
+
+  <!-- Header -->
+  <div class="bg-gradient-to-l from-indigo-900 to-blue-800 text-white rounded-2xl p-6 shadow-md space-y-2">
+    <h1 class="text-xl sm:text-2xl font-bold">آزمون داخلی: {{ document.title }}</h1>
+    <p class="text-sm text-blue-100 leading-6">
+      لطفاً به تمام سؤالات زیر پاسخ دهید. نمره شما بلافاصله پس از ثبت محاسبه و در پرونده خدمتی شما ذخیره خواهد شد.
+    </p>
+  </div>
+
+  <!-- Exam Form -->
+  <form method="post" class="space-y-5"
+        x-data="{
+          total: {{ questions|length }},
+          answered: 0,
+          updateCount() {
+            this.answered = this.$el.querySelectorAll('input[type=radio]:checked').length;
+          }
+        }"
+        x-init="updateCount()">
+    {% csrf_token %}
+
+    <!-- Sticky Progress Bar -->
+    <div class="sticky top-2 z-20 bg-white/95 dark:bg-gray-800/95 backdrop-blur rounded-xl border border-gray-200 dark:border-gray-700 p-3 shadow-sm">
+      <div class="flex items-center justify-between text-xs font-semibold mb-1.5">
+        <span class="text-gray-700 dark:text-gray-200">پیشرفت پاسخ‌گویی</span>
+        <span class="text-indigo-700 dark:text-indigo-300" x-text="answered + ' از ' + total + ' سؤال'"></span>
+      </div>
+      <div class="w-full bg-gray-200 dark:bg-gray-700 rounded-full h-2.5 overflow-hidden">
+        <div class="bg-indigo-600 h-2.5 rounded-full transition-all duration-300"
+             :style="'width: ' + (total ? Math.round((answered / total) * 100) : 0) + '%'"></div>
+      </div>
+    </div>
+
+    {% for q in questions %}
+    <div class="bg-white dark:bg-gray-800 rounded-2xl border border-gray-200 dark:border-gray-700 p-5 shadow-sm space-y-4">
+      <div class="flex items-start justify-between gap-3">
+        <div class="flex items-start gap-3">
+          <span class="shrink-0 w-8 h-8 rounded-lg bg-indigo-100 dark:bg-indigo-900/40 text-indigo-800 dark:text-indigo-200 flex items-center justify-center text-sm font-bold">
+            {{ q.order }}
+          </span>
+          <h2 class="text-base font-bold text-gray-900 dark:text-white leading-7">{{ q.text }}</h2>
+        </div>
+        {% if q.article_ref %}
+        <span class="shrink-0 text-[11px] bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-300 px-2.5 py-1 rounded-lg">
+          {{ q.article_ref }}
+        </span>
+        {% endif %}
+      </div>
+
+      <div class="grid grid-cols-1 gap-2.5 pr-0 sm:pr-11">
+        {% for opt_key, opt_fa, opt_text in q.options %}
+        <label class="flex items-center gap-3 p-3.5 rounded-xl border border-gray-200 dark:border-gray-700 hover:border-indigo-400 hover:bg-indigo-50/40 dark:hover:bg-indigo-900/20 cursor-pointer transition">
+          <input type="radio"
+                 name="q_{{ q.id }}"
+                 value="{{ opt_key }}"
+                 required
+                 @change="updateCount()"
+                 class="w-5 h-5 text-indigo-600 focus:ring-indigo-500 border-gray-300 shrink-0">
+          <span class="text-sm font-bold text-indigo-700 dark:text-indigo-300 shrink-0">{{ opt_fa }})</span>
+          <span class="text-sm text-gray-800 dark:text-gray-100 leading-6">{{ opt_text }}</span>
+        </label>
+        {% endfor %}
+      </div>
+    </div>
+    {% endfor %}
+
+    <div class="bg-white dark:bg-gray-800 rounded-2xl border border-gray-200 dark:border-gray-700 p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 shadow-sm">
+      <p class="text-xs text-gray-600 dark:text-gray-300">
+        پس از کلیک روی «ثبت نهایی آزمون»، پاسخ‌ها تصحیح و نتیجه در پرونده خدمتی شما درج می‌شود.
+      </p>
+      <button type="submit"
+              class="inline-flex items-center justify-center gap-2 bg-indigo-700 hover:bg-indigo-800 text-white font-bold px-8 py-3 rounded-xl text-sm shadow transition">
+        <i class="fa fa-check"></i>
+        ثبت نهایی آزمون و مشاهده نمره
+      </button>
+    </div>
+  </form>
+</div>
+{% endblock %}

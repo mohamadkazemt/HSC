@@ -111,6 +111,7 @@ INSTALLED_APPS = [
     'mining_operations.apps.MiningOperationsConfig',
     'gym_referrals.apps.GymReferralsConfig',
     'message_center.apps.MessageCenterConfig',
+    'security_regulations.apps.SecurityRegulationsConfig',
 ]
 
 MIDDLEWARE = [

@@ -66,6 +66,7 @@ urlpatterns = [
     path('mining-operations/', include(('mining_operations.urls', 'mining_operations'), namespace='mining_operations')),
     path('gym-referrals/', include(('gym_referrals.urls', 'gym_referrals'), namespace='gym_referrals')),
     path('message-center/', include(('message_center.urls', 'message_center'), namespace='message_center')),
+    path('security-regulations/', include(('security_regulations.urls', 'security_regulations'), namespace='security_regulations')),
 ]
 
 # اضافه کردن مسیرهای media و static در حالت debug

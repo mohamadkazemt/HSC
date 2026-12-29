@@ -4,7 +4,7 @@
 
 ## نکات کلیدی جهت صرفه‌جویی در مصرف توکن:
 1. **شاخه اصلی:** `mkt` (همیشه `git push origin mkt` و `git push origin mkt:master`).
-2. **سرور پروداکشن:** `45.82.136.228` (استقرار خودکار با اسکریپت `/usr/local/bin/hsc-deploy.sh`).
+2. **سرور پروداکشن:** `185.93.88.9` (`webdade-76630-3208`؛ اسکریپت `hsc-deploy.sh` روی این سرور موجود نیست و استقرار به صورت دستی با کاربر `hsc_admin` انجام می‌شود).
 3. **تنظیمات پروژه:**
    - پروداکشن: `HSCprojects.settings.production`
    - تست‌ها: `HSCprojects.settings.testing`

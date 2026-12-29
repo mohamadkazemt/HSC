@@ -1,0 +1,178 @@
+{% extends 'base.html' %}
+{% block title %}{{ document.title }}{% endblock %}
+
+{% block content %}
+<div class="max-w-5xl mx-auto px-4 py-6 space-y-6" x-data="{ searchQuery: '' }">
+  <!-- Breadcrumb & Header -->
+  <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+    <a href="{% url 'security_regulations:list' %}"
+       class="inline-flex items-center gap-2 text-sm text-gray-600 dark:text-gray-300 hover:text-blue-700">
+      <i class="fa fa-arrow-right"></i>
+      بازگشت به لیست جزوه‌ها
+    </a>
+    <span class="text-xs text-gray-500 dark:text-gray-400">
+      مرجع: نامه شماره {{ document.letter_ref }} مورخ {{ document.letter_date }}
+    </span>
+  </div>
+
+  <!-- Document Header Card -->
+  <div class="bg-white dark:bg-gray-800 rounded-2xl border border-gray-200 dark:border-gray-700 p-6 shadow-sm space-y-4">
+    <div class="flex flex-col md:flex-row md:items-start md:justify-between gap-4">
+      <div class="space-y-2">
+        <h1 class="text-xl sm:text-2xl font-bold text-gray-900 dark:text-white">{{ document.title }}</h1>
+        <p class="text-sm text-gray-600 dark:text-gray-300 leading-6">{{ document.description }}</p>
+      </div>
+      <div class="shrink-0 flex flex-wrap gap-2 text-xs">
+        <span class="bg-indigo-50 text-indigo-800 dark:bg-indigo-900/40 dark:text-indigo-200 px-3 py-1.5 rounded-lg font-semibold">
+          {{ document.section_count }} بخش / {{ document.article_count }} ماده
+        </span>
+      </div>
+    </div>
+
+    {% if summary.ack %}
+    <div class="bg-emerald-50 dark:bg-emerald-900/20 border border-emerald-200 dark:border-emerald-800 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+      <div class="space-y-1 text-sm text-emerald-900 dark:text-emerald-200">
+        <div class="font-bold flex items-center gap-2">
+          <i class="fa fa-check-circle text-emerald-600"></i>
+          رویت و مطالعه شما به صورت رسمی ثبت و مستندسازی شده است
+        </div>
+        <div class="text-xs text-emerald-700 dark:text-emerald-300">
+          تاریخ و ساعت ثبت: {{ summary.ack_jalali }}
+          {% if summary.ack.ip_address %} | آی‌پی: {{ summary.ack.ip_address }}{% endif %}
+        </div>
+      </div>
+      <div class="flex flex-wrap gap-2">
+        {% if summary.question_count %}
+        <a href="{% url 'security_regulations:exam' slug=document.slug %}"
+           class="inline-flex items-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded-xl text-sm font-semibold shadow-sm transition">
+          <i class="fa fa-pencil-square-o"></i>
+          {% if summary.passed %}شرکت مجدد در آزمون{% else %}شروع آزمون کوتاه{% endif %}
+        </a>
+        {% endif %}
+        {% if summary.best_attempt %}
+        <a href="{% url 'security_regulations:certificate' slug=document.slug user_id=request.user.id %}"
+           class="inline-flex items-center gap-2 bg-white dark:bg-gray-800 text-emerald-800 dark:text-emerald-200 border border-emerald-300 dark:border-emerald-700 px-3 py-2 rounded-xl text-sm font-semibold hover:bg-emerald-50 transition">
+          <i class="fa fa-print"></i>
+          گواهی پرونده
+        </a>
+        {% endif %}
+      </div>
+    </div>
+    {% endif %}
+
+    <!-- Search & Quick Jump -->
+    <div class="pt-2 space-y-3">
+      <div class="relative">
+        <i class="fa fa-search absolute right-3.5 top-1/2 -translate-y-1/2 text-gray-400"></i>
+        <input type="text" x-model="searchQuery"
+               placeholder="جستجو در متن مواد (مثلاً: سوخت، کارت شناسایی، تصویربرداری، بی‌سیم)..."
+               class="w-full pr-10 pl-4 py-2.5 rounded-xl border border-gray-300 dark:border-gray-600 bg-gray-50 dark:bg-gray-900 text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500">
+      </div>
+      {% if document.sections_json|length > 1 %}
+      <div class="flex flex-wrap gap-1.5">
+        {% for section in document.sections_json %}
+        <a href="#section-{{ section.number }}"
+           class="text-xs px-2.5 py-1 rounded-lg bg-gray-100 hover:bg-blue-100 text-gray-700 hover:text-blue-800 dark:bg-gray-700 dark:text-gray-200 dark:hover:bg-blue-900/40 transition">
+          بخش {{ section.number }}: {{ section.title|truncatechars:26 }}
+        </a>
+        {% endfor %}
+      </div>
+      {% endif %}
+    </div>
+  </div>
+
+  <!-- Sections & Articles -->
+  <div class="space-y-5">
+    {% for section in document.sections_json %}
+    <section id="section-{{ section.number }}"
+             class="bg-white dark:bg-gray-800 rounded-2xl border border-gray-200 dark:border-gray-700 shadow-sm overflow-hidden scroll-mt-20">
+      <div class="px-5 py-3.5 bg-gradient-to-l from-slate-800 to-blue-900 text-white flex items-center justify-between">
+        <h2 class="text-base font-bold">
+          بخش {{ section.number }} — {{ section.title }}
+        </h2>
+        <span class="text-xs bg-white/15 px-2.5 py-0.5 rounded-full">
+          {{ section.articles|length }} ماده
+        </span>
+      </div>
+      <div class="divide-y divide-gray-100 dark:divide-gray-700">
+        {% for article in section.articles %}
+        <div class="px-5 py-3.5 flex items-start gap-3 hover:bg-blue-50/40 dark:hover:bg-gray-700/30 transition"
+             x-show="!searchQuery || $el.innerText.includes(searchQuery)">
+          <span class="shrink-0 w-9 h-9 rounded-lg bg-blue-100 dark:bg-blue-900/40 text-blue-800 dark:text-blue-200 flex items-center justify-center text-xs font-bold">
+            {{ article.number }}
+          </span>
+          <p class="text-sm text-gray-800 dark:text-gray-100 leading-7 pt-1">
+            {{ article.text }}
+          </p>
+        </div>
+        {% endfor %}
+      </div>
+    </section>
+    {% endfor %}
+  </div>
+
+  <!-- Electronic Acknowledgment Box -->
+  <div class="bg-white dark:bg-gray-800 rounded-2xl border-2 {% if summary.ack %}border-emerald-300 dark:border-emerald-700{% else %}border-blue-500 dark:border-blue-600{% endif %} p-6 shadow-md">
+    {% if not summary.ack %}
+    <form method="post" action="{% url 'security_regulations:acknowledge' slug=document.slug %}" class="space-y-4">
+      {% csrf_token %}
+      <input type="hidden" name="source" value="{{ source }}">
+      <div class="flex items-start gap-3">
+        <div class="w-10 h-10 rounded-xl bg-blue-100 dark:bg-blue-900/40 text-blue-700 dark:text-blue-300 flex items-center justify-center shrink-0">
+          <i class="fa fa-file-signature fa-lg"></i>
+        </div>
+        <div class="space-y-1">
+          <h3 class="text-lg font-bold text-gray-900 dark:text-white">ثبت رسمی رویت و مطالعه (تعهدنامه الکترونیکی)</h3>
+          <p class="text-sm text-gray-600 dark:text-gray-300 leading-6">
+            مطابق دستورالعمل ابلاغی هلدینگ میدکو، ثبت این تأییدیه به منزله اطلاع رسمی شما از مفاد جزوه فوق
+            در پرونده خدمتی و مستندات کمیته انضباط کار خواهد بود.
+          </p>
+        </div>
+      </div>
+
+      <label class="flex items-start gap-3 p-4 rounded-xl bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800 cursor-pointer select-none">
+        <input type="checkbox" name="confirm_read" value="1" required
+               class="mt-1 w-5 h-5 rounded border-gray-300 text-blue-700 focus:ring-blue-600">
+        <span class="text-sm font-medium text-gray-900 dark:text-gray-100 leading-6">
+          اینجانب <strong>{{ request.user.get_full_name|default:request.user.username }}</strong> گواهی می‌نمایم
+          که مفاد «{{ document.title }}» (نامه شماره {{ document.letter_ref }}) را به طور کامل رویت و مطالعه نموده‌ام
+          و نسبت به الزامات آن آگاهی دارم.
+        </span>
+      </label>
+
+      <div class="flex flex-wrap gap-3 pt-1">
+        <button type="submit" name="next_action" value="exam"
+                class="inline-flex items-center justify-center gap-2 bg-blue-700 hover:bg-blue-800 text-white font-bold px-6 py-3 rounded-xl text-sm shadow transition">
+          <i class="fa fa-check-circle"></i>
+          تأیید مطالعه و ورود به آزمون
+        </button>
+        <button type="submit" name="next_action" value="stay"
+                class="inline-flex items-center justify-center gap-2 bg-gray-100 hover:bg-gray-200 dark:bg-gray-700 dark:hover:bg-gray-600 text-gray-800 dark:text-gray-100 font-semibold px-5 py-3 rounded-xl text-sm transition">
+          فقط ثبت تأییدیه مطالعه
+        </button>
+      </div>
+    </form>
+    {% else %}
+    <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+      <div class="space-y-1">
+        <h3 class="text-base font-bold text-emerald-800 dark:text-emerald-300">
+          <i class="fa fa-check-circle ml-1"></i>
+          تأییدیه الکترونیکی رویت شما ثبت شده است
+        </h3>
+        <p class="text-xs text-gray-600 dark:text-gray-400">
+          زمان ثبت: {{ summary.ack_jalali }}
+          {% if summary.passed %} | وضعیت آزمون: قبول ({{ summary.best_score }}%){% endif %}
+        </p>
+      </div>
+      {% if summary.question_count %}
+      <a href="{% url 'security_regulations:exam' slug=document.slug %}"
+         class="inline-flex items-center justify-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white font-bold px-6 py-3 rounded-xl text-sm shadow transition">
+        <i class="fa fa-pencil-square-o"></i>
+        {% if summary.passed %}شرکت مجدد در آزمون{% else %}شروع آزمون کوتاه{% endif %}
+      </a>
+      {% endif %}
+    </div>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

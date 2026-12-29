@@ -368,6 +368,7 @@ class RubikaBotEngine:
             'gym_referral_back_beneficiaries': self._show_gym_beneficiaries,
             'my_gym': self._start_gym_operator_panel,
             'my_dependents': self._show_my_dependents,
+            'security_regs': self._show_security_regs,
             # Help sections
             'help_connect': lambda cid, u: self._show_help_section(cid, u, 'help_connect'),
             'help_leave': lambda cid, u: self._show_help_section(cid, u, 'help_leave'),
@@ -432,6 +433,11 @@ class RubikaBotEngine:
                 await self._operator_cancel_input(chat_id, user, button_id[len('op_cancel_'):])
             elif button_id.startswith('op_back_'):
                 await self._open_operator_gym(chat_id, user, button_id[len('op_back_'):])
+            elif button_id.startswith('sec_'):
+                from rubika_bot.security_regulations_handler import handle_security_button
+                handled = await handle_security_button(self, chat_id, button_id, user, _sync_db)
+                if not handled:
+                    logger.debug("Unknown security button id %s for chat %s", button_id, chat_id)
             else:
                 logger.debug("Unknown button id %s for chat %s", button_id, chat_id)
 
@@ -446,6 +452,7 @@ class RubikaBotEngine:
         if command in {'help', 'راهنما'}: await self._send_help(chat_id, user)
         elif command in {'account', 'status'}: await self._send_account_status(chat_id, user)
         elif command in {'my_dependents', 'dependents', 'تحت_تکفل'}: await self._show_my_dependents(chat_id, user)
+        elif command in {'security_regs', 'regulations', 'مقررات'}: await self._show_security_regs(chat_id, user)
         elif command == 'connect': await self._process_connection_code(chat_id, user, args)
         elif command == 'start':
             await self._process_connection_code(chat_id, user, args) if args else await self._send_welcome(chat_id, user)
@@ -958,6 +965,10 @@ class RubikaBotEngine:
         
         buttons = self._build_command_keyboard(connected=False)
         await self._send_text_message(chat_id, message, buttons)
+
+    async def _show_security_regs(self, chat_id: str, user: RubikaUser) -> None:
+        from rubika_bot.security_regulations_handler import show_security_regs_hub
+        await show_security_regs_hub(self, chat_id, user, _sync_db)
 
     async def _show_my_dependents(self, chat_id: str, user: RubikaUser) -> None:
         """نمایش خلاصه افراد تحت تکفل پرسنل و لینک پورتال وب برای ویرایش/تکمیل."""
@@ -4555,24 +4566,29 @@ class RubikaBotEngine:
             third_row = [('help', '❓ راهنما')]
             fourth_row = []
             fifth_row = []
+            sixth_row = []
         elif connected:
             # کیبورد برای کاربران متصل (پرسنل)
             second_row = [('payslip', '💰 فیش حقوقی'), ('leave_request', '🏖️ درخواست مرخصی')]
             third_row = [('voice_leave', '🎙️ مرخصی صوتی'), ('leave_inbox', '📋 کارتابل مرخصی')]
             fourth_row = [('my_leaves', '📊 وضعیت درخواست‌ها'), ('help', '❓ راهنما')]
             fifth_row = [('my_dependents', '👨‍👩‍👧 افراد تحت تکفل'), ('gym_referrals', '🏋️ معرفی به باشگاه')]
+            sixth_row = [('security_regs', '🛡️ مقررات حفاظتی و آزمون')]
         else:
             # کیبورد برای کاربران غیر متصل
             second_row = [('connect', '🔗 اتصال با کد'), ('sms_connect', '📱 اتصال با پیامک')]
             third_row = [('help', '❓ راهنما')]
             fourth_row = []
             fifth_row = []
+            sixth_row = []
         
         rows = [first_row, second_row, third_row]
         if fourth_row:
             rows.append(fourth_row)
         if fifth_row:
             rows.append(fifth_row)
+        if sixth_row:
+            rows.append(sixth_row)
         keypad_rows = [KeypadRow(buttons=[self._button(button_id, label) for button_id, label in row]) for row in rows]
         return Keypad(rows=keypad_rows)
 

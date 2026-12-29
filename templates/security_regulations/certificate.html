@@ -1,0 +1,125 @@
+{% extends 'base.html' %}
+{% block title %}گواهی مطالعه و آزمون: {{ snapshot.full_name_snapshot }}{% endblock %}
+
+{% block extra_css %}
+<style>
+  @media print {
+    aside, header, .no-print { display: none !important; }
+    .lg\:mr-72 { margin-right: 0 !important; }
+    body { background: #fff !important; color: #111 !important; }
+    .cert-sheet {
+      box-shadow: none !important;
+      border: 2px solid #1e3a8a !important;
+      margin: 0 !important;
+      max-width: 100% !important;
+    }
+  }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="max-w-4xl mx-auto px-4 py-6 space-y-4">
+  <div class="no-print flex flex-wrap items-center justify-between gap-3">
+    <a href="{% url 'security_regulations:list' %}"
+       class="inline-flex items-center gap-2 text-sm text-gray-600 dark:text-gray-300 hover:text-blue-700">
+      <i class="fa fa-arrow-right"></i>
+      بازگشت
+    </a>
+    <button onclick="window.print()"
+            class="inline-flex items-center gap-2 bg-blue-700 hover:bg-blue-800 text-white font-semibold px-5 py-2.5 rounded-xl text-sm shadow transition">
+      <i class="fa fa-print"></i>
+      چاپ گواهی / ذخیره PDF
+    </button>
+  </div>
+
+  <div class="cert-sheet bg-white text-gray-900 rounded-2xl border-2 border-blue-900 p-8 sm:p-10 shadow-md space-y-8">
+    <!-- Header -->
+    <div class="flex items-start justify-between border-b-2 border-blue-900 pb-5 gap-4">
+      <div class="space-y-1">
+        <div class="text-xs font-semibold text-blue-900">باسمه تعالی</div>
+        <h1 class="text-xl sm:text-2xl font-extrabold text-gray-900">گواهی مطالعه، رویت و نتیجه آزمون مقررات حفاظتی</h1>
+        <p class="text-xs text-gray-600">مستند رسمی جهت درج در پرونده خدمتی کارکنان و ارائه به کمیته انضباط کار</p>
+      </div>
+      <div class="text-left text-xs text-gray-700 space-y-1 shrink-0">
+        <div><strong>نامه مرجع:</strong> {{ document.letter_ref }}</div>
+        <div><strong>تاریخ ابلاغ:</strong> {{ document.letter_date }}</div>
+        <div><strong>تاریخ صدور گواهی:</strong> {{ generated_jalali }}</div>
+      </div>
+    </div>
+
+    <!-- Employee Info -->
+    <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 bg-gray-50 rounded-xl p-5 border border-gray-200 text-sm">
+      <div><strong>نام و نام خانوادگی:</strong> {{ snapshot.full_name_snapshot }}</div>
+      <div><strong>کد پرسنلی:</strong> {{ snapshot.personnel_code_snapshot|default:'—' }}</div>
+      <div><strong>کد ملی:</strong> {{ snapshot.national_code_snapshot|default:'—' }}</div>
+      <div><strong>بخش / واحد سازمانی:</strong> {{ snapshot.section_name_snapshot|default:'—' }}</div>
+    </div>
+
+    <!-- Document & Acknowledgment -->
+    <div class="space-y-3 text-sm leading-7">
+      <p>
+        بدینوسیله گواهی می‌شود که نامبرده فوق، محتوای آموزشی رسمی با عنوان
+        <strong>«{{ document.title }}»</strong>
+        ({{ document.section_count }} بخش، {{ document.article_count }} ماده)
+        موضوع ابلاغیه شماره <strong>{{ document.letter_ref }}</strong> مورخ <strong>{{ document.letter_date }}</strong>
+        هلدینگ میدکو را رویت و مطالعه نموده و نتایج وی به شرح زیر در سامانه ثبت شده است:
+      </p>
+    </div>
+
+    <!-- Status Table -->
+    <div class="overflow-hidden rounded-xl border border-gray-300">
+      <table class="w-full text-sm">
+        <thead class="bg-blue-900 text-white">
+          <tr>
+            <th class="py-3 px-4 text-right font-semibold">مرحله</th>
+            <th class="py-3 px-4 text-center font-semibold">وضعیت</th>
+            <th class="py-3 px-4 text-center font-semibold">تاریخ و ساعت ثبت</th>
+            <th class="py-3 px-4 text-center font-semibold">جزئیات / آی‌پی</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-gray-200">
+          <tr>
+            <td class="py-3.5 px-4 font-semibold">رویت و تأیید الکترونیکی مطالعه</td>
+            <td class="py-3.5 px-4 text-center">
+              {% if summary.ack %}
+              <span class="font-bold text-emerald-700">تأیید شده</span>
+              {% else %}
+              <span class="font-bold text-rose-600">ثبت نشده</span>
+              {% endif %}
+            </td>
+            <td class="py-3.5 px-4 text-center">{% if summary.ack %}{{ summary.ack_jalali }}{% else %}—{% endif %}</td>
+            <td class="py-3.5 px-4 text-center text-xs" dir="ltr">
+              {% if summary.ack %}{{ summary.ack.ip_address|default:'—' }} | #ACK-{{ summary.ack.id }}{% else %}—{% endif %}
+            </td>
+          </tr>
+          <tr>
+            <td class="py-3.5 px-4 font-semibold">آزمون داخلی راستی‌آزمایی</td>
+            <td class="py-3.5 px-4 text-center">
+              {% if best_attempt and best_attempt.passed %}
+              <span class="font-bold text-emerald-700">قبول ({{ best_attempt.score_percent }}%)</span>
+              {% elif best_attempt %}
+              <span class="font-bold text-amber-700">نیاز به تلاش مجدد ({{ best_attempt.score_percent }}%)</span>
+              {% else %}
+              <span class="text-gray-500">شرکت نکرده</span>
+              {% endif %}
+            </td>
+            <td class="py-3.5 px-4 text-center">{{ best_date_jalali }}</td>
+            <td class="py-3.5 px-4 text-center text-xs">
+              {% if best_attempt %}
+              {{ best_attempt.correct_count }} از {{ best_attempt.total_questions }} صحیح | #EXM-{{ best_attempt.id }}
+              {% else %}—{% endif %}
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <!-- Signature Area -->
+    <div class="grid grid-cols-1 sm:grid-cols-3 gap-6 pt-8 text-center text-xs text-gray-700">
+      <div class="border-t border-gray-400 pt-3">امضا / تأیید الکترونیکی کارمند</div>
+      <div class="border-t border-gray-400 pt-3">واحد آموزش و منابع انسانی</div>
+      <div class="border-t border-gray-400 pt-3">واحد حفاظت و پدافند غیرعامل</div>
+    </div>
+  </div>
+</div>
+{% endblock %}
