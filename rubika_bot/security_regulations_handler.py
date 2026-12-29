@@ -8,6 +8,7 @@ RegulationExamAttempt) as the web portal so HR reports and certificates are unif
 from __future__ import annotations
 
 import logging
+import random
 import time
 from django.core.cache import cache
 from django.utils import timezone
@@ -113,10 +114,11 @@ def _start_exam_state(rubika_user: RubikaUser, doc_id: int):
     questions = list(doc.questions.filter(is_active=True).order_by('order', 'id'))
     if not questions:
         return {'error': 'no_questions', 'doc': doc}
+    random.shuffle(questions)
     state, _ = SecurityRegulationBotState.objects.get_or_create(rubika_user=rubika_user)
     state.document_slug = doc.slug
     state.question_index = 0
-    state.answers = {}
+    state.answers = {'_order': [q.id for q in questions], '_responses': {}}
     state.is_active = True
     state.save(update_fields=('document_slug', 'question_index', 'answers', 'is_active', 'updated_at'))
     return {
@@ -136,13 +138,24 @@ def _submit_exam_answer(rubika_user: RubikaUser, q_id: int, option: str):
     if not doc:
         state.reset()
         return {'error': 'not_found'}
-    questions = list(doc.questions.filter(is_active=True).order_by('order', 'id'))
-    if not questions:
+    all_questions = list(doc.questions.filter(is_active=True).order_by('order', 'id'))
+    if not all_questions:
         state.reset()
         return {'error': 'no_questions'}
 
-    answers = dict(state.answers or {})
-    answers[str(q_id)] = option
+    q_by_id = {q.id: q for q in all_questions}
+    raw_answers = dict(state.answers or {})
+    if '_order' in raw_answers:
+        saved_order = raw_answers.get('_order') or []
+        questions = [q_by_id[qid] for qid in saved_order if qid in q_by_id]
+        if len(questions) != len(all_questions):
+            questions = all_questions
+        responses = dict(raw_answers.get('_responses') or {})
+    else:
+        questions = all_questions
+        responses = raw_answers
+
+    responses[str(q_id)] = option
     next_index = state.question_index + 1
 
     # Guard against tapping an old button from a previous question
@@ -158,7 +171,7 @@ def _submit_exam_answer(rubika_user: RubikaUser, q_id: int, option: str):
         }
 
     if next_index < len(questions):
-        state.answers = answers
+        state.answers = {'_order': [q.id for q in questions], '_responses': responses}
         state.question_index = next_index
         state.save(update_fields=('answers', 'question_index', 'updated_at'))
         return {
@@ -173,14 +186,14 @@ def _submit_exam_answer(rubika_user: RubikaUser, q_id: int, option: str):
     # Final question answered -> grade and persist RegulationExamAttempt
     correct_count = 0
     answers_detail = []
-    for q in questions:
-        selected = (answers.get(str(q.id)) or '').strip().lower()
+    for idx, q in enumerate(questions, start=1):
+        selected = (responses.get(str(q.id)) or '').strip().lower()
         is_correct = selected == q.correct_option
         if is_correct:
             correct_count += 1
         answers_detail.append({
             'question_id': q.id,
-            'order': q.order,
+            'order': idx,
             'article_ref': q.article_ref,
             'text': q.text,
             'selected': selected,

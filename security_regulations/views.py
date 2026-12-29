@@ -1,3 +1,4 @@
+import random
 import time
 
 from django.contrib import messages
@@ -145,27 +146,35 @@ def regulation_exam(request, slug):
         )
         return redirect('security_regulations:detail', slug=document.slug)
 
-    questions = list(document.questions.filter(is_active=True).order_by('order', 'id'))
-    if not questions:
+    all_questions = list(document.questions.filter(is_active=True).order_by('order', 'id'))
+    if not all_questions:
         messages.warning(request, 'هنوز سؤالی برای آزمون این جزوه تعریف نشده است.')
         return redirect('security_regulations:detail', slug=document.slug)
 
+    q_by_id = {q.id: q for q in all_questions}
+    order_key = f'sec_reg_exam_order:{document.slug}'
+
     if request.method == 'POST':
+        saved_order = request.session.get(order_key) or []
+        questions = [q_by_id[qid] for qid in saved_order if qid in q_by_id]
+        if len(questions) != len(all_questions):
+            questions = all_questions
+
         unanswered = []
         detailed_answers = []
         correct_count = 0
 
-        for q in questions:
+        for idx, q in enumerate(questions, start=1):
             selected = (request.POST.get(f'q_{q.id}') or '').strip().lower()
             if selected not in ('a', 'b', 'c', 'd'):
-                unanswered.append(q.order)
+                unanswered.append(idx)
                 continue
             is_correct = selected == q.correct_option
             if is_correct:
                 correct_count += 1
             detailed_answers.append({
                 'question_id': q.id,
-                'order': q.order,
+                'order': idx,
                 'article_ref': q.article_ref,
                 'text': q.text,
                 'selected': selected,
@@ -217,6 +226,7 @@ def regulation_exam(request, slug):
             user_agent=get_user_agent(request),
             **snapshot,
         )
+        request.session.pop(order_key, None)
         if passed:
             messages.success(
                 request,
@@ -229,6 +239,9 @@ def regulation_exam(request, slug):
             )
         return redirect('security_regulations:exam_result', attempt_id=attempt.id)
 
+    questions = list(all_questions)
+    random.shuffle(questions)
+    request.session[order_key] = [q.id for q in questions]
     return render(
         request,
         'security_regulations/exam.html',
