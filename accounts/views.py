@@ -88,11 +88,35 @@ def superuser_required(view_func):
         raise PermissionDenied
     return _wrapped
 
+from django.utils.http import url_has_allowed_host_and_scheme
+
 logger = logging.getLogger(__name__)
+
+
+def _safe_next_url(request, *, pop_session: bool = False) -> str:
+    default_url = reverse('dashboard:dashboard')
+    candidates = [
+        (request.POST.get('next') or '').strip(),
+        (request.GET.get('next') or '').strip(),
+    ]
+    if pop_session:
+        candidates.append((request.session.pop('login_next_url', '') or '').strip())
+    else:
+        candidates.append((request.session.get('login_next_url') or '').strip())
+
+    for candidate in candidates:
+        if candidate and url_has_allowed_host_and_scheme(
+            url=candidate,
+            allowed_hosts={request.get_host()},
+            require_https=request.is_secure(),
+        ):
+            return candidate
+    return default_url
+
 
 def user_login(request):
     if request.user.is_authenticated:
-        return redirect('dashboard:dashboard')  # یا هر آدرس دیگری که برای داشبورد تعریف کرده‌اید
+        return redirect(_safe_next_url(request, pop_session=True))
 
     if request.method == 'POST':
         username = request.POST.get('username', '').strip()
@@ -106,12 +130,22 @@ def user_login(request):
             if denial:
                 return JsonResponse({'success': False, 'message': denial}, status=400)
             
+            next_url = _safe_next_url(request, pop_session=True)
             login(request, user)
-            return JsonResponse({'success': True})  # لاگین موفق
+            return JsonResponse({'success': True, 'redirect_url': next_url})  # لاگین موفق
         else:
             return JsonResponse({'success': False, 'message': 'نام کاربری، شماره موبایل یا رمز عبور اشتباه است.'}, status=400)
 
-    return render(request, 'accounts/login.html', {'form': LoginForm()})
+    raw_next = (request.GET.get('next') or '').strip()
+    next_url = ''
+    if raw_next and url_has_allowed_host_and_scheme(
+        url=raw_next,
+        allowed_hosts={request.get_host()},
+        require_https=request.is_secure(),
+    ):
+        request.session['login_next_url'] = raw_next
+        next_url = raw_next
+    return render(request, 'accounts/login.html', {'form': LoginForm(), 'next_url': next_url})
 
 
 import logging as _otp_logging
@@ -240,8 +274,9 @@ def verify_login_otp(request):
         }, status=400)
 
     request.session.pop(LOGIN_OTP_SESSION_KEY, None)
+    next_url = _safe_next_url(request, pop_session=True)
     login(request, user, backend='accounts.backends.UsernameOrMobileBackend')
-    return JsonResponse({'success': True})
+    return JsonResponse({'success': True, 'redirect_url': next_url})
 
 
 

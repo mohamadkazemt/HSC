@@ -176,6 +176,7 @@
                 <div class="rounded-2xl border border-slate-200 bg-white p-5 shadow-[0_20px_50px_rgba(15,23,42,.08)] sm:p-7">
                     <form id="loginForm" method="POST" action="{% url 'accounts:login' %}" novalidate>
                         {% csrf_token %}
+                        {% if next_url %}<input type="hidden" name="next" value="{{ next_url }}">{% endif %}
 
                         <div id="errorMessage" class="mb-5 hidden rounded-xl border border-red-200 bg-red-50 p-3.5 text-red-800" role="alert" aria-live="assertive">
                             <div class="flex items-start gap-3">
@@ -440,7 +441,7 @@
                 const result = await postForm(url, data);
                 setLoading(false);
                 if (result.data.success) {
-                    window.location.assign("{% url 'dashboard:dashboard' %}");
+                    window.location.assign(result.data.redirect_url || "{% url 'dashboard:dashboard' %}");
                 } else {
                     showMessage(result.data.message || 'اطلاعات ورود صحیح نیست.');
                 }
