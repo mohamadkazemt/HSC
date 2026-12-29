@@ -114,7 +114,35 @@
   <!-- Electronic Acknowledgment Box -->
   <div class="bg-white dark:bg-gray-800 rounded-2xl border-2 {% if summary.ack %}border-emerald-300 dark:border-emerald-700{% else %}border-blue-500 dark:border-blue-600{% endif %} p-6 shadow-md">
     {% if not summary.ack %}
-    <form method="post" action="{% url 'security_regulations:acknowledge' slug=document.slug %}" class="space-y-4">
+    <form method="post" action="{% url 'security_regulations:acknowledge' slug=document.slug %}" class="space-y-4"
+          x-data="{
+            remaining: {{ remaining_read_seconds|default:0 }},
+            total: {{ min_read_seconds|default:0 }},
+            confirmed: false,
+            timer: null,
+            init() {
+              if (this.remaining > 0) {
+                this.timer = setInterval(() => {
+                  if (this.remaining > 0) {
+                    this.remaining -= 1;
+                  }
+                  if (this.remaining <= 0 && this.timer) {
+                    clearInterval(this.timer);
+                    this.timer = null;
+                  }
+                }, 1000);
+              }
+            },
+            formatTime(sec) {
+              const m = Math.floor(sec / 60);
+              const s = sec % 60;
+              return String(m).padStart(2, '0') + ':' + String(s).padStart(2, '0');
+            },
+            progressPercent() {
+              if (!this.total) return 100;
+              return Math.min(100, Math.round(((this.total - this.remaining) / this.total) * 100));
+            }
+          }">
       {% csrf_token %}
       <input type="hidden" name="source" value="{{ source }}">
       <div class="flex items-start gap-3">
@@ -130,9 +158,35 @@
         </div>
       </div>
 
-      <label class="flex items-start gap-3 p-4 rounded-xl bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800 cursor-pointer select-none">
+      <!-- Reading Timer Bar -->
+      <div x-show="remaining > 0"
+           class="rounded-xl bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-700 p-4 space-y-2">
+        <div class="flex items-center justify-between text-sm font-semibold text-amber-900 dark:text-amber-200">
+          <span class="flex items-center gap-2">
+            <i class="fa fa-clock-o"></i>
+            لطفاً محتوای جزوه را مطالعه کنید — زمان باقی‌مانده برای فعال‌سازی تأیید رویت:
+          </span>
+          <span class="font-mono text-base bg-white dark:bg-gray-800 px-3 py-0.5 rounded-lg border border-amber-300 dark:border-amber-600"
+                dir="ltr" x-text="formatTime(remaining)"></span>
+        </div>
+        <div class="w-full h-2.5 bg-amber-200/70 dark:bg-amber-900/50 rounded-full overflow-hidden">
+          <div class="h-2.5 bg-amber-500 rounded-full transition-all duration-1000"
+               :style="'width: ' + progressPercent() + '%'"></div>
+        </div>
+      </div>
+
+      <div x-show="remaining <= 0" x-cloak
+           class="rounded-xl bg-emerald-50 dark:bg-emerald-900/20 border border-emerald-200 dark:border-emerald-700 px-4 py-3 text-sm font-semibold text-emerald-800 dark:text-emerald-200 flex items-center gap-2">
+        <i class="fa fa-check-circle text-emerald-600"></i>
+        حداقل زمان مطالعه سپری شد. اکنون تیک زیر را بزنید تا دکمه تأیید و ورود به آزمون فعال شود.
+      </div>
+
+      <label class="flex items-start gap-3 p-4 rounded-xl border select-none transition"
+             :class="remaining > 0 ? 'bg-gray-50 dark:bg-gray-700/40 border-gray-200 dark:border-gray-700 opacity-60 cursor-not-allowed' : 'bg-blue-50 dark:bg-blue-900/20 border-blue-200 dark:border-blue-800 cursor-pointer'">
         <input type="checkbox" name="confirm_read" value="1" required
-               class="mt-1 w-5 h-5 rounded border-gray-300 text-blue-700 focus:ring-blue-600">
+               x-model="confirmed"
+               :disabled="remaining > 0"
+               class="mt-1 w-5 h-5 rounded border-gray-300 text-blue-700 focus:ring-blue-600 disabled:cursor-not-allowed">
         <span class="text-sm font-medium text-gray-900 dark:text-gray-100 leading-6">
           اینجانب <strong>{{ request.user.get_full_name|default:request.user.username }}</strong> گواهی می‌نمایم
           که مفاد «{{ document.title }}» (نامه شماره {{ document.letter_ref }}) را به طور کامل رویت و مطالعه نموده‌ام
@@ -142,12 +196,16 @@
 
       <div class="flex flex-wrap gap-3 pt-1">
         <button type="submit" name="next_action" value="exam"
-                class="inline-flex items-center justify-center gap-2 bg-blue-700 hover:bg-blue-800 text-white font-bold px-6 py-3 rounded-xl text-sm shadow transition">
+                :disabled="remaining > 0 || !confirmed"
+                :class="(remaining > 0 || !confirmed) ? 'opacity-50 cursor-not-allowed bg-blue-400' : 'bg-blue-700 hover:bg-blue-800'"
+                class="inline-flex items-center justify-center gap-2 text-white font-bold px-6 py-3 rounded-xl text-sm shadow transition">
           <i class="fa fa-check-circle"></i>
           تأیید مطالعه و ورود به آزمون
         </button>
         <button type="submit" name="next_action" value="stay"
-                class="inline-flex items-center justify-center gap-2 bg-gray-100 hover:bg-gray-200 dark:bg-gray-700 dark:hover:bg-gray-600 text-gray-800 dark:text-gray-100 font-semibold px-5 py-3 rounded-xl text-sm transition">
+                :disabled="remaining > 0 || !confirmed"
+                :class="(remaining > 0 || !confirmed) ? 'opacity-50 cursor-not-allowed' : 'hover:bg-gray-200 dark:hover:bg-gray-600'"
+                class="inline-flex items-center justify-center gap-2 bg-gray-100 dark:bg-gray-700 text-gray-800 dark:text-gray-100 font-semibold px-5 py-3 rounded-xl text-sm transition">
           فقط ثبت تأییدیه مطالعه
         </button>
       </div>

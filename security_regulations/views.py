@@ -1,3 +1,5 @@
+import time
+
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.models import User
@@ -19,6 +21,7 @@ from .services import (
     build_hr_report_rows,
     generate_hr_report_excel,
     get_client_ip,
+    get_min_read_seconds,
     get_user_agent,
     get_user_document_summary,
     get_user_snapshot,
@@ -51,6 +54,19 @@ def regulation_detail(request, slug):
     source = request.GET.get('src', 'web')
     if source not in ('web', 'rubika', 'sms'):
         source = 'web'
+
+    min_read_seconds = get_min_read_seconds(document)
+    remaining_read_seconds = 0
+    if not summary.get('ack'):
+        session_key = f'sec_reg_read_start:{document.slug}'
+        started_at = request.session.get(session_key)
+        now_ts = time.time()
+        if not started_at:
+            started_at = now_ts
+            request.session[session_key] = started_at
+        elapsed = max(0, int(now_ts - float(started_at)))
+        remaining_read_seconds = max(0, min_read_seconds - elapsed)
+
     return render(
         request,
         'security_regulations/detail.html',
@@ -58,6 +74,8 @@ def regulation_detail(request, slug):
             'document': document,
             'summary': summary,
             'source': source,
+            'min_read_seconds': min_read_seconds,
+            'remaining_read_seconds': remaining_read_seconds,
         },
     )
 
@@ -66,6 +84,21 @@ def regulation_detail(request, slug):
 @require_POST
 def regulation_acknowledge(request, slug):
     document = get_object_or_404(SecurityDocument, slug=slug, is_active=True)
+
+    existing = RegulationAcknowledgment.objects.filter(user=request.user, document=document).first()
+    if existing is None:
+        min_read_seconds = get_min_read_seconds(document)
+        session_key = f'sec_reg_read_start:{document.slug}'
+        started_at = request.session.get(session_key)
+        elapsed = (time.time() - float(started_at)) if started_at else 0
+        if elapsed < max(0, min_read_seconds - 2):
+            remaining = max(1, int(min_read_seconds - elapsed))
+            messages.warning(
+                request,
+                f'لطفاً ابتدا حداقل زمان مطالعه را تکمیل کنید (زمان باقی‌مانده: {remaining} ثانیه). پس از آن دکمه تأیید رویت فعال می‌شود.',
+            )
+            return redirect('security_regulations:detail', slug=document.slug)
+
     if request.POST.get('confirm_read') != '1':
         messages.error(request, 'لطفاً تیک تأیید مطالعه و آگاهی از مفاد جزوه را فعال کنید.')
         return redirect('security_regulations:detail', slug=document.slug)
@@ -86,6 +119,7 @@ def regulation_acknowledge(request, slug):
             **snapshot,
         },
     )
+    request.session.pop(f'sec_reg_read_start:{document.slug}', None)
     if created:
         messages.success(
             request,

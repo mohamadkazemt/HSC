@@ -46,15 +46,26 @@ class RubikaSecurityRegulationsFlowTests(TestCase):
         res = _start_exam_state(self.rubika_user, self.doc.id)
         self.assertEqual(res['error'], 'need_ack')
 
-        # 2. Record read acknowledgment via Rubika
-        summary, created = _record_rubika_ack(self.user, self.doc.id)
+        # 2. Cannot acknowledge before reading timer completes
+        _, created_early, remaining = _record_rubika_ack(self.user, self.doc.id)
+        self.assertFalse(created_early)
+        self.assertGreater(remaining, 0)
+
+        # Simulate elapsed reading time in cache
+        import time
+        from django.core.cache import cache
+        cache.set(f'sec_reg_bot_read_start:{self.user.id}:{self.doc.id}', time.time() - 120, timeout=600)
+
+        # Record read acknowledgment via Rubika
+        summary, created, remaining = _record_rubika_ack(self.user, self.doc.id)
         self.assertTrue(created)
+        self.assertEqual(remaining, 0)
         ack = RegulationAcknowledgment.objects.get(user=self.user, document=self.doc)
         self.assertEqual(ack.source, 'rubika')
         self.assertEqual(ack.personnel_code_snapshot, '2055')
 
         # Second ack is idempotent
-        _, created_again = _record_rubika_ack(self.user, self.doc.id)
+        _, created_again, _ = _record_rubika_ack(self.user, self.doc.id)
         self.assertFalse(created_again)
 
         # 3. Start exam and answer all questions correctly step-by-step

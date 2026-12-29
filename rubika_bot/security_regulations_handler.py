@@ -8,6 +8,8 @@ RegulationExamAttempt) as the web portal so HR reports and certificates are unif
 from __future__ import annotations
 
 import logging
+import time
+from django.core.cache import cache
 from django.utils import timezone
 from rubpy.bot.models import Keypad, KeypadRow
 
@@ -18,6 +20,7 @@ from security_regulations.models import (
     SecurityDocument,
 )
 from security_regulations.services import (
+    get_min_read_seconds,
     get_user_document_summary,
     get_user_snapshot,
 )
@@ -57,13 +60,36 @@ def _get_doc_data(django_user, doc_id: int):
     return get_user_document_summary(django_user, doc)
 
 
-def _record_rubika_ack(django_user, doc_id: int):
+def _mark_read_started(user_id: int, doc_id: int) -> float:
+    key = f'sec_reg_bot_read_start:{user_id}:{doc_id}'
+    started_at = cache.get(key)
+    if started_at is None:
+        started_at = time.time()
+        cache.set(key, started_at, timeout=86400)
+    return float(started_at)
+
+
+def _remaining_read_seconds(user_id: int, doc: SecurityDocument) -> int:
+    key = f'sec_reg_bot_read_start:{user_id}:{doc.id}'
+    started_at = cache.get(key)
+    min_sec = get_min_read_seconds(doc)
+    if started_at is None:
+        return min_sec
+    elapsed = max(0, int(time.time() - float(started_at)))
+    return max(0, min_sec - elapsed)
+
+
+def _record_rubika_ack(django_user, doc_id: int, *, enforce_timer: bool = True):
     doc = SecurityDocument.objects.filter(pk=doc_id, is_active=True).first()
     if not doc:
-        return None, False
+        return None, False, 0
     existing = RegulationAcknowledgment.objects.filter(user=django_user, document=doc).first()
     if existing:
-        return get_user_document_summary(django_user, doc), False
+        return get_user_document_summary(django_user, doc), False, 0
+    if enforce_timer:
+        remaining = _remaining_read_seconds(django_user.id, doc)
+        if remaining > 0:
+            return get_user_document_summary(django_user, doc), False, remaining
     snapshot = get_user_snapshot(django_user)
     RegulationAcknowledgment.objects.create(
         user=django_user,
@@ -73,7 +99,8 @@ def _record_rubika_ack(django_user, doc_id: int):
         user_agent='Rubika Bot',
         **snapshot,
     )
-    return get_user_document_summary(django_user, doc), True
+    cache.delete(f'sec_reg_bot_read_start:{django_user.id}:{doc.id}')
+    return get_user_document_summary(django_user, doc), True, 0
 
 
 def _start_exam_state(rubika_user: RubikaUser, doc_id: int):
@@ -257,6 +284,8 @@ async def show_security_doc(service, chat_id: str, user: RubikaUser, doc_id: int
         return
 
     doc = summary['document']
+    if not summary['ack']:
+        _mark_read_started(user.user.id, doc.id)
     sections = doc.sections_json or []
     lines = [
         f"📘 *{doc.title}*",
@@ -269,7 +298,11 @@ async def show_security_doc(service, chat_id: str, user: RubikaUser, doc_id: int
     if summary['ack']:
         lines.append(f"✅ *رویت و مطالعه شما در تاریخ {summary['ack_jalali']} ثبت شده است.*")
     else:
-        lines.append('⚠️ *لطفاً بخش‌های زیر را مطالعه کرده و سپس دکمه «مطالعه کردم و تأیید رویت» را بزنید.*')
+        min_sec = get_min_read_seconds(doc)
+        lines.append(
+            f'⚠️ *لطفاً بخش‌های زیر را مطالعه کنید (حداقل زمان مطالعه: {min_sec} ثانیه) '
+            'و پس از پایان زمان، دکمه «مطالعه کردم و تأیید رویت می‌کنم» را بزنید.*'
+        )
 
     lines.append(f"\n🌐 لینک مستقیم در سایت:\n{SITE_BASE_URL}/security-regulations/{doc.slug}/?src=rubika")
 
@@ -309,6 +342,8 @@ async def show_security_section(service, chat_id: str, user: RubikaUser, doc_id:
         await service._send_text_message(chat_id, '❌ جزوه مورد نظر یافت نشد.')
         return
     doc = summary['document']
+    if not summary['ack']:
+        _mark_read_started(user.user.id, doc.id)
     sections = doc.sections_json or []
     if sec_idx < 0 or sec_idx >= len(sections):
         await show_security_doc(service, chat_id, user, doc_id, sync_db)
@@ -344,11 +379,24 @@ async def show_security_section(service, chat_id: str, user: RubikaUser, doc_id:
 async def acknowledge_security_doc(service, chat_id: str, user: RubikaUser, doc_id: int, sync_db) -> None:
     if not user.user:
         return
-    summary, created = await sync_db(_record_rubika_ack)(user.user, doc_id)
+    summary, created, remaining = await sync_db(_record_rubika_ack)(user.user, doc_id)
     if not summary:
         await service._send_text_message(chat_id, '❌ جزوه مورد نظر یافت نشد.')
         return
     doc = summary['document']
+    if remaining > 0:
+        await service._send_text_message(
+            chat_id,
+            f'⏳ لطفاً ابتدا متن مقررات را مطالعه کنید.\n'
+            f'زمان باقی‌مانده برای فعال‌سازی تأیید رویت: *{remaining} ثانیه*\n\n'
+            f'پس از اتمام این زمان، مجدداً دکمه «✅ مطالعه کردم و تأیید رویت می‌کنم» را بزنید.',
+            Keypad(rows=[
+                KeypadRow(buttons=[service._button(f'sec_sec:{doc.id}:0', '📖 مطالعه بخش اول')]),
+                KeypadRow(buttons=[service._button(f'sec_ack:{doc.id}', '✅ مطالعه کردم و تأیید رویت می‌کنم')]),
+                KeypadRow(buttons=[service._button(f'sec_doc:{doc.id}', '🔙 بازگشت به جزوه')]),
+            ]),
+        )
+        return
     if created:
         msg = (
             f"✅ *تأییدیه رویت و مطالعه شما ثبت شد!*\n\n"

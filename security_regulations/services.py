@@ -265,3 +265,15 @@ def generate_hr_report_excel(document: SecurityDocument, rows: list[dict]) -> By
     wb.save(output)
     output.seek(0)
     return output
+
+
+MIN_READ_SECONDS_BY_SLUG = {
+    'general-security-rules': 120,
+    'staffing-security-rules': 45,
+}
+DEFAULT_MIN_READ_SECONDS = 60
+
+
+def get_min_read_seconds(document) -> int:
+    """Return the minimum required reading duration (seconds) before acknowledgment unlocks."""
+    return int(MIN_READ_SECONDS_BY_SLUG.get(document.slug, DEFAULT_MIN_READ_SECONDS))
