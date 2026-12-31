@@ -20,8 +20,11 @@ class Command(BaseCommand):
 
             q_created_total = 0
             q_updated_total = 0
+            valid_orders = []
             for q_data in questions:
+                valid_orders.append(q_data['order'])
                 q_defaults = {k: v for k, v in q_data.items() if k != 'order'}
+                q_defaults['is_active'] = True
                 _, q_created = RegulationQuestion.objects.update_or_create(
                     document=doc,
                     order=q_data['order'],
@@ -31,6 +34,7 @@ class Command(BaseCommand):
                     q_created_total += 1
                 else:
                     q_updated_total += 1
+            RegulationQuestion.objects.filter(document=doc).exclude(order__in=valid_orders).update(is_active=False)
             self.stdout.write(
                 f'  سؤالات آزمون: {q_created_total} ایجاد شد، {q_updated_total} به‌روزرسانی شد.'
             )
